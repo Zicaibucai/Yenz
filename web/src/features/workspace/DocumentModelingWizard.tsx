@@ -238,7 +238,7 @@ export function DocumentModelingWizard({
     );
   }
 
-  if (session?.last_error) {
+  if (session?.last_error && session.status.endsWith("_FAILED")) {
     return (
       <div className="modeling-wizard">
         <ModelingSteps status={session.status} />

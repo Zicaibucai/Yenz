@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.api.deps import RequestContext, require_min_role
 from app.config import get_settings
@@ -375,6 +376,19 @@ async def retry_modeling_pass(
     if updated_at.tzinfo is None:
         updated_at = updated_at.replace(tzinfo=timezone.utc)
     stale_before = now - timedelta(minutes=10)
+    if (
+        item.status
+        in {
+            "UPLOADED",
+            "EXTRACTING_ENTITIES",
+            "ENTITIES_CONFIRMED",
+            "EXTRACTING_RELATIONSHIPS",
+            "RELATIONSHIPS_CONFIRMED",
+            "COMPILING_PATCH",
+        }
+        and updated_at >= stale_before
+    ):
+        raise HTTPException(status_code=409, detail="当前建模步骤仍在运行，请稍后查看进度")
     pass_name = payload.pass_name or {
         "ENTITY_FAILED": "entities",
         "RELATION_FAILED": "relationships",
@@ -429,6 +443,7 @@ async def _run_entities(
         )
         item.entities = result.model_dump(mode="json")
         item.status = "ENTITIES_READY"
+        _clear_last_error(item)
     except asyncio.TimeoutError:
         item.status = "ENTITY_FAILED"
         item.last_error = _timeout_error("entities", segments)
@@ -468,6 +483,7 @@ async def _run_relationships(
         )
         item.relationships = result.model_dump(mode="json")
         item.status = "RELATIONSHIPS_READY"
+        _clear_last_error(item)
     except asyncio.TimeoutError:
         item.status = "RELATION_FAILED"
         item.last_error = _timeout_error("relationships", segments)
@@ -512,6 +528,7 @@ async def _run_patch(
         item.preview_dsl = preview.model_dump(mode="json")
         item.validation = validation
         item.status = "PATCH_READY"
+        _clear_last_error(item)
     except asyncio.TimeoutError:
         item.status = "PATCH_FAILED"
         item.last_error = _timeout_error("patch", segments)
@@ -557,6 +574,11 @@ async def _close_provider(provider: Any) -> None:
         # The durable session state is committed by the caller even when the
         # browser navigates away while the provider connection is closing.
         pass
+
+
+def _clear_last_error(item: DocumentModelingSession) -> None:
+    item.last_error = None
+    flag_modified(item, "last_error")
 
 
 def _segments(item: DocumentModelingSession):
