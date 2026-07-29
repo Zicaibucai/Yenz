@@ -1,0 +1,52 @@
+[
+  {
+    "document": "01-central-unit-procurement.txt",
+    "title": "中央单位政府采购管理实施办法",
+    "publisher": "中华人民共和国财政部（工业和信息化部政策库转载）",
+    "url": "https://www.miit.gov.cn/datainfo/fgk/gytxyxxhlycsfg/zfcg/art/2020/art_f37c6d4ce43d45a79406201e79a22bbc.html",
+    "published_date": "2009-11-28",
+    "retrieved_date": "2026-07-29",
+    "scope": "公开页面中与预算、审批、采购、验收、付款、归档有关的原文条款快照",
+    "sha256": "d44e89b826d0f6993cc46cda3fd408b0f092a478ee3754419634994adf77ffc1"
+  },
+  {
+    "document": "02-daxinganling-procurement.txt",
+    "title": "地区退役军人事务局采购管理制度（试行）",
+    "publisher": "大兴安岭地区行政公署 / 地区退役军人事务局",
+    "url": "https://www.dxal.gov.cn/dxal/c100055/202508/c13_317706.shtml",
+    "published_date": "2025-08-18",
+    "retrieved_date": "2026-07-29",
+    "scope": "公开页面中采购申请、审批权限、询价、采购方式、验收、付款、归档原文快照",
+    "sha256": "f71dca86d024a80025cb41a9ddc24f3ffe4e677e83f78f6b0c04fb6c45b7a2e2"
+  },
+  {
+    "document": "03-nepu-procurement.txt",
+    "title": "东北石油大学政府采购管理办法（修订）",
+    "publisher": "东北石油大学信息公开网",
+    "url": "https://xxgk.nepu.edu.cn/info/1127/1501.htm",
+    "published_date": null,
+    "retrieved_date": "2026-07-29",
+    "scope": "公开页面中政府采购程序、需求、申请、方式、评审、合同、验收付款、归档原文快照",
+    "sha256": "e8bf417c34bd9c715bb018ad7495d785927719ea1c23866ac6fe87c1ce8c953f"
+  },
+  {
+    "document": "04-huhst-reimbursement.txt",
+    "title": "湖南人文科技学院财务报销管理办法",
+    "publisher": "湖南人文科技学院计划财务处",
+    "url": "https://www.huhst.edu.cn/jcc/info/1992/5660.htm",
+    "published_date": "2025-06-23",
+    "retrieved_date": "2026-07-29",
+    "scope": "公开页面中报账程序、网上审批、财务审核、支付及金额审批原文快照",
+    "sha256": "8c8c145989f1e4f6653df44118b5e3f62cc6204a65d02c91770ef48920e2234d"
+  },
+  {
+    "document": "05-sjtu-affiliated-reimbursement.txt",
+    "title": "上海交通大学附属中学财务报销管理办法",
+    "publisher": "上海交通大学附属中学",
+    "url": "https://fz.sjtu.edu.cn/info/1173/25193.htm",
+    "published_date": "2021-11-17",
+    "retrieved_date": "2026-07-29",
+    "scope": "公开页面中预算、审批权限、凭证、完整报销流程及支付原文快照",
+    "sha256": "47dbb2421fb7e6508e1e2cb79da8c0aec0b9b34fcde40100c71f14bbac8bb9d5"
+  }
+]

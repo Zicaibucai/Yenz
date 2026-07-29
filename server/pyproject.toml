@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools==75.8.2", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yenz-studio-server"
+version = "0.1.0"
+description = "Yenz Studio FastAPI and LangGraph runtime"
+requires-python = ">=3.9,<3.14"
+dependencies = [
+  "fastapi==0.115.12",
+  "uvicorn[standard]==0.34.2",
+  "pydantic==2.11.4",
+  "pydantic-settings==2.9.1",
+  "email-validator==2.2.0",
+  "sqlalchemy==2.0.40",
+  "alembic==1.15.2",
+  "psycopg[binary]==3.2.6",
+  "redis==5.2.1",
+  "langgraph==0.3.34",
+  "langgraph-checkpoint-sqlite==2.0.6",
+  "aiosqlite==0.21.0",
+  "openai==1.76.0",
+  "httpx==0.28.1",
+  "PyJWT==2.10.1",
+  "argon2-cffi==23.1.0",
+  "cryptography==44.0.2",
+  "python-multipart==0.0.20",
+  "pandas==2.2.3",
+  "openpyxl==3.1.5",
+  "python-json-logger==3.3.0",
+  "pypdf==5.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.3.5",
+  "pytest-asyncio==0.26.0",
+  "pytest-cov==6.1.1",
+  "ruff==0.11.8",
+  "mypy==1.15.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q --disable-warnings --maxfail=1"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008", "E501", "UP006", "UP035"]

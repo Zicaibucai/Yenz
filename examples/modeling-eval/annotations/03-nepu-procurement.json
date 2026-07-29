@@ -1,0 +1,20 @@
+{
+  "domain": "procurement",
+  "nodes": [
+    "start",
+    "demand_review",
+    "budget_review",
+    "method_approval",
+    "procurement_execute",
+    "acceptance",
+    "end"
+  ],
+  "edges": [
+    "start->demand_review",
+    "demand_review->budget_review",
+    "budget_review->method_approval",
+    "method_approval->procurement_execute",
+    "procurement_execute->acceptance",
+    "acceptance->end"
+  ]
+}

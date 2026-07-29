@@ -1,0 +1,82 @@
+name: yenz-studio-offline
+
+services:
+  postgres:
+    image: postgres:17.5-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-yenz}
+      POSTGRES_USER: ${POSTGRES_USER:-yenz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}
+    volumes:
+      - yenz-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-yenz} -d ${POSTGRES_DB:-yenz}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - yenz-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    image: yenz-studio/api:${APP_VERSION:-0.8.0}
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      APP_VERSION: ${APP_VERSION:-0.8.0}
+      BUILD_TIME: ${BUILD_TIME:-offline-build}
+      LICENSEE: ${LICENSEE:-Yenz Studio Community}
+      LICENSE_EXPIRES_AT: ${LICENSE_EXPIRES_AT:-}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-yenz}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-yenz}
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: ${WEB_PUBLIC_URL:-http://localhost:3000}
+      SECRET_KEY: ${SECRET_KEY:?请在 .env 中设置 SECRET_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-pro}
+      DEEPSEEK_FAST_MODEL: ${DEEPSEEK_FAST_MODEL:-deepseek-v4-flash}
+      DEEPSEEK_TIMEOUT_SECONDS: ${DEEPSEEK_TIMEOUT_SECONDS:-120}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      WORKSPACE_RATE_LIMIT_PER_MINUTE: ${WORKSPACE_RATE_LIMIT_PER_MINUTE:-120}
+      STORAGE_DIR: /app/storage
+    volumes:
+      - yenz-files:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+  web:
+    image: yenz-studio/web:${APP_VERSION:-0.8.0}
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${API_PUBLIC_URL:-http://localhost:8000}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+volumes:
+  yenz-postgres:
+  yenz-redis:
+  yenz-files:

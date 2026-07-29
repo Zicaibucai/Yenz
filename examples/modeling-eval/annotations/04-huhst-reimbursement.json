@@ -1,0 +1,20 @@
+{
+  "domain": "reimbursement",
+  "nodes": [
+    "start",
+    "materials",
+    "department_approval",
+    "finance_review",
+    "leader_approval",
+    "payment",
+    "end"
+  ],
+  "edges": [
+    "start->materials",
+    "materials->department_approval",
+    "department_approval->finance_review",
+    "finance_review->leader_approval",
+    "leader_approval->payment",
+    "payment->end"
+  ]
+}
