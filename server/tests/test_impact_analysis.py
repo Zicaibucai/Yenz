@@ -157,6 +157,12 @@ def test_cycle_detection_and_three_risk_bands_are_deterministic() -> None:
 def test_impact_is_automatically_embedded_in_patch_merge_and_publish_preflight(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
+    import pytest
+
+    from tests.conftest import has_live_model_key
+
+    if not has_live_model_key():
+        pytest.skip("Vibe Patch 预检路径需要真实模型密钥")
     project = client.get("/api/projects", headers=auth_headers).json()[0]
     created = client.post(
         "/api/apps",

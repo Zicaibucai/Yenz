@@ -14,6 +14,23 @@ os.environ["STORAGE_DIR"] = str(TEST_STORAGE)
 os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/15"
 os.environ["SECRET_KEY"] = "pytest-secret-key-with-at-least-32-characters"
 os.environ["WORKSPACE_RATE_LIMIT_PER_MINUTE"] = "10000"
+_PLACEHOLDER_KEY = "pytest-placeholder-key-no-live-calls"
+
+from dotenv import load_dotenv  # noqa: E402
+
+# Developer convenience: a repo .env key enables live-model integration tests
+# locally. In key-less CI the placeholder lets the app boot (it refuses to
+# start without any key by design) while has_live_model_key() keeps tests that
+# actually call the model skipped.
+load_dotenv(SERVER_ROOT.parent / ".env")
+if not (os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")):
+    os.environ["DEEPSEEK_API_KEY"] = _PLACEHOLDER_KEY
+
+
+def has_live_model_key() -> bool:
+    """True only when a real key (not the placeholder) is available."""
+    key = os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or ""
+    return bool(key) and key != _PLACEHOLDER_KEY
 
 from fastapi.testclient import TestClient  # noqa: E402
 

@@ -1,5 +1,3 @@
-import os
-
 import pytest
 
 from app.config import get_settings
@@ -8,8 +6,9 @@ from app.services.model_provider import (
     OpenAICompatibleProvider,
     build_provider,
 )
+from tests.conftest import has_live_model_key
 
-LIVE_KEY = os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or ""
+LIVE_KEY = has_live_model_key()
 
 requires_live_key = pytest.mark.skipif(
     not LIVE_KEY,

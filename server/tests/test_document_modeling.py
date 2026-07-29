@@ -80,6 +80,12 @@ def test_unfinished_sessions_can_be_listed_and_reopened(
 def test_document_modeling_three_pass_confirmation_creates_first_version_only_at_end(
     client, auth_headers
 ) -> None:
+    import pytest
+
+    from tests.conftest import has_live_model_key
+
+    if not has_live_model_key():
+        pytest.skip("文档建模三趟需要真实模型密钥")
     project_id = client.get("/api/projects", headers=auth_headers).json()[0]["id"]
     before_ids = {item["id"] for item in client.get("/api/apps", headers=auth_headers).json()}
     created = client.post(
@@ -204,6 +210,12 @@ def test_failed_pass_keeps_application_repository_clean_and_can_retry(
     } == before_ids
 
     monkeypatch.setattr(modeling, "extract_entities", original)
+    from tests.conftest import has_live_model_key
+
+    if not has_live_model_key():
+        import pytest
+
+        pytest.skip("重试成功路径需要真实模型密钥")
     retried = client.post(
         f"/api/apps/modeling/sessions/{session['id']}/retry",
         headers=auth_headers,

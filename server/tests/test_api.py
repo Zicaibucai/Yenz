@@ -1,7 +1,10 @@
 import time
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
+
+from tests.conftest import has_live_model_key
 
 
 def _wait_for(
@@ -58,6 +61,7 @@ def _approve_until_terminal(
     raise AssertionError(f"运行 {run_id} 未在时限内完成全部审批")
 
 
+@pytest.mark.skipif(not has_live_model_key(), reason="Vibe 规划需要真实模型密钥")
 def test_core_api_workflow_and_approval(client: TestClient, auth_headers: dict[str, str]) -> None:
     me = client.get("/api/auth/me", headers=auth_headers)
     assert me.status_code == 200

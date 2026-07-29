@@ -17,7 +17,7 @@ def test_about_api_defaults_to_perpetual_license(client, auth_headers) -> None:
     response = client.get("/api/system/about", headers=auth_headers)
     assert response.status_code == 200
     body = response.json()
-    assert body["version"] == "0.8.0"
+    assert body["version"] == "0.9.0"
     assert body["build_time"] == "local-development"
     assert body["license"] == {
         "licensee": "Yenz Studio Community",
@@ -79,7 +79,7 @@ def test_offline_bundle_sources_and_validation_script() -> None:
     compose = (REPO_ROOT / "offline/docker-compose.offline.yml").read_text()
     installer = (REPO_ROOT / "offline/install-offline.sh").read_text()
     deployment_doc = (REPO_ROOT / "docs/deployment.md").read_text()
-    assert "yenz-studio/api:${APP_VERSION:-0.8.0}" in compose
+    assert "yenz-studio/api:${APP_VERSION:-0.9.0}" in compose
     assert "shasum -a 256 -c SHA256SUMS" in installer
     assert "alembic" in installer.lower()
     assert "环境变量完整清单" in deployment_doc

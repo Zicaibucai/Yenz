@@ -1,5 +1,3 @@
-import os
-
 import pytest
 
 from app.domain.dsl import ApplicationDSL
@@ -8,8 +6,9 @@ from app.services.dsl_service import apply_patch, validate_semantics
 from app.services.model_provider import get_model_provider
 from app.services.templates import data_quality_dsl
 from app.services.vibe import normalize_vibe_patch, plan_vibe_change
+from tests.conftest import has_live_model_key
 
-LIVE_KEY = os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or ""
+LIVE_KEY = has_live_model_key()
 
 
 @pytest.mark.skipif(not LIVE_KEY, reason="需要真实 LLM_API_KEY / DEEPSEEK_API_KEY")
