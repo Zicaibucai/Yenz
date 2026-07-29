@@ -113,6 +113,7 @@ class RunResume(BaseModel):
 
 
 class ModelProviderCreate(BaseModel):
+    provider: str = Field(default="deepseek", pattern=r"^(deepseek|openai|qwen|ollama|custom)$")
     display_name: str = "DeepSeek"
     base_url: str = "https://api.deepseek.com"
     model: str = "deepseek-v4-pro"

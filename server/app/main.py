@@ -42,8 +42,10 @@ rate_windows: Dict[str, Deque[float]] = defaultdict(deque)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if not get_settings().deepseek_api_key:
-        raise RuntimeError("必须配置 DEEPSEEK_API_KEY；平台不再提供本地模型降级")
+    if not get_settings().resolved_llm_api_key:
+        raise RuntimeError(
+            "必须配置 LLM_API_KEY（或旧版 DEEPSEEK_API_KEY）；平台不提供本地模型降级"
+        )
     await runtime_manager.start()
     await approval_timeout_manager.start()
     yield
@@ -154,7 +156,7 @@ def health() -> Dict[str, str]:
         db.execute(text("SELECT 1"))
     return {
         "status": "ok",
-        "model_provider": "deepseek",
+        "model_provider": get_settings().resolved_llm_provider,
     }
 
 

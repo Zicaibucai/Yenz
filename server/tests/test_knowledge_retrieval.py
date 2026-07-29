@@ -128,6 +128,7 @@ def test_document_management_rechunk_and_metadata_filtered_search(
         },
     )
     assert search.status_code == 200, search.text
+    assert search.json()["retrieval_mode"] == "TERM"
     results = search.json()["results"]
     assert results
     assert all(item["document_name"] == "采购制度.md" for item in results)
@@ -250,3 +251,81 @@ def test_frozen_snapshot_remains_searchable_after_live_document_is_deleted(
     )
     assert public_run.status_code == 200, public_run.text
     assert public_run.json()["knowledge_snapshot_id"] == snapshot_id
+
+
+def test_semantic_search_falls_back_honestly_without_embedding_config(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """Without EMBEDDING_* config the API must report TERM mode, never pretend."""
+    from app.services.model_provider import embedding_configured
+
+    assert embedding_configured() is False
+    application = _create_knowledge_app(client, auth_headers)
+    app_id = application["id"]
+    _upload(
+        client,
+        auth_headers,
+        app_id,
+        name="财务制度.md",
+        content="# 审批\n报销超过五千元由财务经理审批。",
+        tags="财务",
+        source_date="2025-02-01",
+    )
+    search = client.post(
+        f"/api/apps/{app_id}/knowledge/search",
+        headers=auth_headers,
+        json={"question": "报销审批人是谁", "top_k": 3, "filters": {}},
+    )
+    assert search.status_code == 200, search.text
+    assert search.json()["retrieval_mode"] == "TERM"
+    assert search.json()["results"]
+
+
+def test_semantic_search_ranks_by_cosine_similarity(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
+) -> None:
+    """With a scripted embedding endpoint, retrieval switches to SEMANTIC mode."""
+    import app.services.model_provider as model_provider
+    from app.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "embedding_base_url", "http://scripted.local/v1")
+    monkeypatch.setattr(settings, "embedding_model", "scripted-embedding")
+
+    async def scripted_embed(texts, settings=None):  # noqa: ARG001
+        # Query "报销" aligns with the second chunk by construction.
+        vectors = []
+        for text in texts:
+            if "报销" in text:
+                vectors.append([1.0, 0.0])
+            else:
+                vectors.append([0.0, 1.0])
+        return vectors
+
+    monkeypatch.setattr(model_provider, "embed_texts", scripted_embed)
+    import app.services.knowledge as knowledge_service
+
+    monkeypatch.setattr(knowledge_service, "embed_texts", scripted_embed, raising=False)
+
+    application = _create_knowledge_app(client, auth_headers)
+    app_id = application["id"]
+    _upload(
+        client,
+        auth_headers,
+        app_id,
+        name="制度汇编.md",
+        content="# 采购\n采购需要三方比价。\n# 报销\n报销需要完整发票。",
+        tags="制度",
+        source_date="2025-03-01",
+    )
+    search = client.post(
+        f"/api/apps/{app_id}/knowledge/search",
+        headers=auth_headers,
+        json={"question": "报销发票要求", "top_k": 2, "filters": {}},
+    )
+    assert search.status_code == 200, search.text
+    assert search.json()["retrieval_mode"] == "SEMANTIC"
+    results = search.json()["results"]
+    assert results
+    assert "报销" in results[0]["content"]
+    assert results[0]["retrieval_mode"] == "SEMANTIC"

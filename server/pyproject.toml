@@ -16,6 +16,7 @@ dependencies = [
   "sqlalchemy==2.0.40",
   "alembic==1.15.2",
   "psycopg[binary]==3.2.6",
+  "langgraph-checkpoint-postgres==2.0.25",
   "redis==5.2.1",
   "langgraph==0.3.34",
   "langgraph-checkpoint-sqlite==2.0.6",

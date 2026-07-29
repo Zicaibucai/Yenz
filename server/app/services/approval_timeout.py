@@ -4,12 +4,34 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Dict
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import SessionLocal
 from app.models import ApprovalTask
 from app.services.audit import audit
+
+# Stable key for the Postgres advisory lock guarding the timeout scanner.
+ADVISORY_LOCK_KEY = 728_301_001
+
+
+def try_acquire_scan_lock(db: Session) -> bool:
+    """Postgres advisory lock so only one instance runs the timeout scan.
+
+    Returns True on non-Postgres databases (single-instance deployments).
+    """
+    if not get_settings().database_url.startswith("postgresql"):
+        return True
+    acquired = db.execute(
+        text("SELECT pg_try_advisory_lock(:key)"), {"key": ADVISORY_LOCK_KEY}
+    ).scalar()
+    return bool(acquired)
+
+
+def release_scan_lock(db: Session) -> None:
+    if get_settings().database_url.startswith("postgresql"):
+        db.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": ADVISORY_LOCK_KEY})
 
 
 def process_approval_timeouts(
@@ -83,7 +105,11 @@ class ApprovalTimeoutManager:
         while True:
             try:
                 with SessionLocal() as db:
-                    process_approval_timeouts(db)
+                    if try_acquire_scan_lock(db):
+                        try:
+                            process_approval_timeouts(db)
+                        finally:
+                            release_scan_lock(db)
             except Exception:
                 # The API remains available if a transient database error occurs;
                 # the next interval retries the deterministic scan.

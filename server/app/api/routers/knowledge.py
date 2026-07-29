@@ -31,6 +31,7 @@ from app.services.knowledge import (
     create_knowledge_snapshot,
     rechunk_document,
     search_knowledge,
+    search_knowledge_semantic,
     validate_split_config,
 )
 
@@ -279,7 +280,7 @@ def delete_document(
 
 
 @router.post("/{app_id}/knowledge/search")
-def search(
+async def search(
     app_id: str,
     payload: KnowledgeSearchRequest,
     context: RequestContext = Depends(get_context),
@@ -287,7 +288,7 @@ def search(
 ) -> Dict[str, Any]:
     application = _application(db, app_id, context.workspace_id)
     try:
-        results = search_knowledge(
+        results = await search_knowledge_semantic(
             db,
             application.id,
             payload.question,
@@ -295,12 +296,23 @@ def search(
             filters=payload.filters,
             snapshot_id=payload.snapshot_id,
         )
+        retrieval_mode = "SEMANTIC" if results is not None else "TERM"
+        if results is None:
+            results = search_knowledge(
+                db,
+                application.id,
+                payload.question,
+                top_k=payload.top_k,
+                filters=payload.filters,
+                snapshot_id=payload.snapshot_id,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "question": payload.question,
         "filters": payload.filters,
         "snapshot_id": payload.snapshot_id,
+        "retrieval_mode": retrieval_mode,
         "results": results,
     }
 

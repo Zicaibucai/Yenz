@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 from collections import Counter
@@ -17,6 +18,8 @@ from app.models import (
     KnowledgeSnapshot,
     utcnow,
 )
+
+logger = logging.getLogger("yenz.knowledge")
 
 SPLIT_STRATEGIES = {"PARAGRAPH", "FIXED", "MARKDOWN_HEADING"}
 
@@ -106,6 +109,98 @@ def search_knowledge(
     query_tokens = _tokens(question)
     if not query_tokens:
         return []
+    filtered = _collect_candidates(db, application_id, filters, snapshot_id)
+    document_frequency = Counter(
+        token
+        for item in filtered
+        for token in set(_tokens(str(item.get("content", ""))))
+    )
+    scored: list[tuple[float, dict[str, Any]]] = []
+    total = max(len(filtered), 1)
+    for item in filtered:
+        content_tokens = Counter(_tokens(str(item.get("content", ""))))
+        score = 0.0
+        for token, query_count in query_tokens.items():
+            if not content_tokens[token]:
+                continue
+            inverse_frequency = math.log(
+                1 + total / (1 + document_frequency[token])
+            )
+            score += (
+                min(query_count, content_tokens[token])
+                * (1 + inverse_frequency)
+            )
+        if score <= 0:
+            continue
+        length_normalizer = 1 + math.log(1 + sum(content_tokens.values()))
+        scored.append((score / length_normalizer, item))
+    scored.sort(
+        key=lambda pair: (
+            -pair[0],
+            str(pair[1].get("document_name", "")),
+            int(pair[1].get("ordinal", 0)),
+        )
+    )
+    return _format_results(scored[: max(1, min(top_k, 20))], snapshot_id, "TERM")
+
+
+async def search_knowledge_semantic(
+    db: Session,
+    application_id: str,
+    question: str,
+    *,
+    top_k: int = 5,
+    filters: dict[str, Any] | None = None,
+    snapshot_id: str | None = None,
+) -> list[dict[str, Any]] | None:
+    """Embedding-based retrieval over the same candidate set.
+
+    Returns None when embeddings are not configured or the call fails, so
+    callers honestly fall back to deterministic term scoring — results never
+    pretend to be vector search when they are not.
+    """
+    from app.services.model_provider import (
+        ProviderError,
+        cosine_similarity,
+        embed_texts,
+        embedding_configured,
+    )
+
+    if not embedding_configured():
+        return None
+    candidates = _collect_candidates(db, application_id, filters, snapshot_id)
+    if not candidates or not question.strip():
+        return []
+    texts = [question, *[str(item.get("content", ""))[:2000] for item in candidates]]
+    try:
+        vectors = await embed_texts(texts)
+    except ProviderError as exc:
+        logger.warning("Embedding retrieval unavailable, falling back: %s", exc)
+        return None
+    if len(vectors) != len(texts):
+        return None
+    query_vector = vectors[0]
+    scored = [
+        (cosine_similarity(query_vector, vectors[index + 1]), item)
+        for index, item in enumerate(candidates)
+    ]
+    scored = [pair for pair in scored if pair[0] > 0]
+    scored.sort(
+        key=lambda pair: (
+            -pair[0],
+            str(pair[1].get("document_name", "")),
+            int(pair[1].get("ordinal", 0)),
+        )
+    )
+    return _format_results(scored[: max(1, min(top_k, 20))], snapshot_id, "SEMANTIC")
+
+
+def _collect_candidates(
+    db: Session,
+    application_id: str,
+    filters: dict[str, Any] | None,
+    snapshot_id: str | None,
+) -> list[dict[str, Any]]:
     normalized_filters = filters or {}
     if snapshot_id:
         snapshot = db.get(KnowledgeSnapshot, snapshot_id)
@@ -141,43 +236,16 @@ def search_knowledge(
             }
             for chunk, document in rows
         ]
+    return [item for item in candidates if _matches_filters(item, normalized_filters)]
 
-    filtered = [
-        item for item in candidates if _matches_filters(item, normalized_filters)
-    ]
-    document_frequency = Counter(
-        token
-        for item in filtered
-        for token in set(_tokens(str(item.get("content", ""))))
-    )
-    scored: list[tuple[float, dict[str, Any]]] = []
-    total = max(len(filtered), 1)
-    for item in filtered:
-        content_tokens = Counter(_tokens(str(item.get("content", ""))))
-        score = 0.0
-        for token, query_count in query_tokens.items():
-            if not content_tokens[token]:
-                continue
-            inverse_frequency = math.log(
-                1 + total / (1 + document_frequency[token])
-            )
-            score += (
-                min(query_count, content_tokens[token])
-                * (1 + inverse_frequency)
-            )
-        if score <= 0:
-            continue
-        length_normalizer = 1 + math.log(1 + sum(content_tokens.values()))
-        scored.append((score / length_normalizer, item))
-    scored.sort(
-        key=lambda pair: (
-            -pair[0],
-            str(pair[1].get("document_name", "")),
-            int(pair[1].get("ordinal", 0)),
-        )
-    )
+
+def _format_results(
+    scored: list[tuple[float, dict[str, Any]]],
+    snapshot_id: str | None,
+    retrieval_mode: str,
+) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
-    for index, (score, item) in enumerate(scored[: max(1, min(top_k, 20))], 1):
+    for index, (score, item) in enumerate(scored, 1):
         heading = [str(part) for part in item.get("heading_path", [])]
         results.append(
             {
@@ -201,6 +269,7 @@ def search_knowledge(
                     ),
                 },
                 "snapshot_id": snapshot_id,
+                "retrieval_mode": retrieval_mode,
             }
         )
     return results

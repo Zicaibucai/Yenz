@@ -25,6 +25,10 @@ from app.services.version_control import ensure_main_branch, initialize_applicat
 
 
 def seed() -> None:
+    settings = get_settings()
+    if not settings.demo_seed_allowed:
+        # Production deployments must not carry the well-known demo credentials.
+        return
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == "demo@yenz.ai"))
@@ -131,15 +135,14 @@ def seed() -> None:
             )
         )
         if not provider:
-            settings = get_settings()
             db.add(
                 ModelProviderRecord(
                     workspace_id=workspace.id,
-                    provider="deepseek",
-                    display_name="DeepSeek",
-                    base_url=settings.deepseek_base_url,
-                    model=settings.deepseek_model,
-                    fast_model=settings.deepseek_fast_model,
+                    provider=settings.resolved_llm_provider,
+                    display_name=settings.resolved_llm_provider.title(),
+                    base_url=settings.resolved_llm_base_url,
+                    model=settings.resolved_llm_model,
+                    fast_model=settings.resolved_llm_fast_model,
                     is_active=True,
                 )
             )

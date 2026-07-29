@@ -28,7 +28,7 @@ from app.models import (
     WorkflowVersion,
 )
 from app.services.event_broker import EventBroker
-from app.services.knowledge import search_knowledge
+from app.services.knowledge import search_knowledge, search_knowledge_semantic
 from app.services.model_provider import get_environment_model_provider
 from app.services.security import mask_sensitive, restricted_transform, validate_outbound_url
 
@@ -505,6 +505,23 @@ class NodeExecutor:
         with SessionLocal() as db:
             run = db.get(Run, self.run_id)
             if run:
+                try:
+                    semantic = asyncio.run(
+                        search_knowledge_semantic(
+                            db,
+                            run.application_id,
+                            query,
+                            top_k=int(config.get("top_k", 5)),
+                            filters=filters,
+                            snapshot_id=run.knowledge_snapshot_id,
+                        )
+                    )
+                except RuntimeError:
+                    # Already inside a running loop (should not happen in graph
+                    # nodes); degrade to term scoring rather than fail the run.
+                    semantic = None
+                if semantic:
+                    return semantic
                 results = search_knowledge(
                     db,
                     run.application_id,

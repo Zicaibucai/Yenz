@@ -10,6 +10,43 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import Settings, get_settings
 
+# Provider kinds accepted in workspace provider records. All of them speak the
+# OpenAI-compatible chat completions protocol; "custom" covers self-hosted
+# gateways such as vLLM or one-api.
+PROVIDER_KINDS = {"deepseek", "openai", "qwen", "ollama", "custom"}
+
+# Templates surfaced by the settings UI (Coze-style quick setup).
+PROVIDER_TEMPLATES: List[Dict[str, Any]] = [
+    {
+        "provider": "deepseek",
+        "display_name": "DeepSeek",
+        "base_url": "https://api.deepseek.com",
+        "model": "deepseek-v4-pro",
+        "fast_model": "deepseek-v4-flash",
+    },
+    {
+        "provider": "openai",
+        "display_name": "OpenAI",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-5.2",
+        "fast_model": "gpt-5-mini",
+    },
+    {
+        "provider": "qwen",
+        "display_name": "通义千问 Qwen",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "model": "qwen3-max",
+        "fast_model": "qwen-flash",
+    },
+    {
+        "provider": "ollama",
+        "display_name": "Ollama（本地）",
+        "base_url": "http://localhost:11434/v1",
+        "model": "qwen3:32b",
+        "fast_model": "qwen3:8b",
+    },
+]
+
 
 class ProviderError(RuntimeError):
     def __init__(self, message: str, category: str = "provider_error"):
@@ -18,6 +55,8 @@ class ProviderError(RuntimeError):
 
 
 class ModelProvider(ABC):
+    name: str = "unknown"
+
     async def aclose(self) -> None:
         """Release provider-owned network resources."""
         return None
@@ -47,20 +86,42 @@ class ModelProvider(ABC):
         raise NotImplementedError
 
 
-class DeepSeekProvider(ModelProvider):
-    def __init__(self, settings: Optional[Settings] = None):
+class OpenAICompatibleProvider(ModelProvider):
+    """Chat provider for any OpenAI-compatible endpoint.
+
+    Covers DeepSeek, OpenAI, Qwen (DashScope compatible mode), Ollama and
+    self-hosted gateways. Behavior that differs per vendor is confined to
+    configuration (base_url / model names), not code branches.
+    """
+
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        *,
+        provider: str = "deepseek",
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        model: Optional[str] = None,
+        fast_model: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
+    ):
         self.settings = settings or get_settings()
-        if not self.settings.deepseek_api_key:
-            raise ProviderError("未配置 DEEPSEEK_API_KEY", "configuration")
+        self.name = provider
+        resolved_key = api_key if api_key is not None else self.settings.resolved_llm_api_key
+        if not resolved_key and provider != "ollama":
+            raise ProviderError(f"未配置 {provider} 的 API Key", "configuration")
+        # Ollama and most local gateways ignore the key but the SDK requires one.
         self.client = AsyncOpenAI(
-            api_key=self.settings.deepseek_api_key,
-            base_url=self.settings.deepseek_base_url,
-            timeout=self.settings.deepseek_timeout_seconds,
+            api_key=resolved_key or "ollama",
+            base_url=base_url or self.settings.resolved_llm_base_url,
+            timeout=timeout_seconds or self.settings.resolved_llm_timeout_seconds,
             max_retries=0,
         )
+        self._default_model = model or self.settings.resolved_llm_model
+        self._default_fast_model = fast_model or self.settings.resolved_llm_fast_model
 
     def _model(self, fast: bool) -> str:
-        return self.settings.deepseek_fast_model if fast else self.settings.deepseek_model
+        return self._default_fast_model if fast else self._default_model
 
     async def aclose(self) -> None:
         await self.client.close()
@@ -145,15 +206,43 @@ class DeepSeekProvider(ModelProvider):
         await self.chat([{"role": "user", "content": "仅回复 ok"}], fast=False)
         return {
             "success": True,
-            "provider": "deepseek",
-            "model": self.settings.deepseek_model,
+            "provider": self.name,
+            "model": self._default_model,
             "latency_ms": int((time.perf_counter() - started) * 1000),
             "message": "连接成功",
         }
 
 
+class DeepSeekProvider(OpenAICompatibleProvider):
+    """Backward-compatible alias: the platform started DeepSeek-only."""
+
+    def __init__(self, settings: Optional[Settings] = None):
+        super().__init__(settings, provider="deepseek")
+
+
+def build_provider(
+    *,
+    provider: str,
+    api_key: Optional[str],
+    base_url: Optional[str],
+    model: Optional[str],
+    fast_model: Optional[str],
+    timeout_seconds: Optional[float] = None,
+) -> ModelProvider:
+    kind = provider if provider in PROVIDER_KINDS else "custom"
+    return OpenAICompatibleProvider(
+        provider=kind,
+        api_key=api_key,
+        base_url=base_url,
+        model=model,
+        fast_model=fast_model,
+        timeout_seconds=timeout_seconds,
+    )
+
+
 def get_model_provider(settings: Optional[Settings] = None) -> ModelProvider:
-    return DeepSeekProvider(settings or get_settings())
+    settings = settings or get_settings()
+    return OpenAICompatibleProvider(settings, provider=settings.resolved_llm_provider)
 
 
 def get_workspace_model_provider(db: Any, workspace_id: str) -> ModelProvider:
@@ -176,17 +265,16 @@ def get_workspace_model_provider(db: Any, workspace_id: str) -> ModelProvider:
 def model_provider_from_record(record: Any) -> ModelProvider:
     from app.services.security import decrypt_secret
 
-    if not record.encrypted_api_key:
+    if not record.encrypted_api_key and getattr(record, "provider", "deepseek") != "ollama":
         return get_model_provider()
-    settings = get_settings().model_copy(
-        update={
-            "deepseek_api_key": decrypt_secret(record.encrypted_api_key),
-            "deepseek_base_url": record.base_url,
-            "deepseek_model": record.model,
-            "deepseek_fast_model": record.fast_model,
-        }
+    api_key = decrypt_secret(record.encrypted_api_key) if record.encrypted_api_key else None
+    return build_provider(
+        provider=getattr(record, "provider", "deepseek"),
+        api_key=api_key,
+        base_url=record.base_url,
+        model=record.model,
+        fast_model=record.fast_model,
     )
-    return DeepSeekProvider(settings)
 
 
 def get_environment_model_provider(
@@ -209,3 +297,48 @@ def get_environment_model_provider(
         ):
             return model_provider_from_record(record)
     return get_workspace_model_provider(db, workspace_id)
+
+
+# --- Embeddings (optional; knowledge retrieval degrades honestly without one) ---
+
+
+def embedding_configured(settings: Optional[Settings] = None) -> bool:
+    settings = settings or get_settings()
+    return bool(settings.embedding_base_url and settings.embedding_model)
+
+
+async def embed_texts(
+    texts: List[str], settings: Optional[Settings] = None
+) -> List[List[float]]:
+    """Embed texts via an OpenAI-compatible embeddings endpoint.
+
+    Raises ProviderError when embeddings are not configured or the call fails;
+    callers fall back to deterministic term scoring in that case.
+    """
+    settings = settings or get_settings()
+    if not embedding_configured(settings):
+        raise ProviderError("未配置 Embedding 服务（EMBEDDING_BASE_URL/EMBEDDING_MODEL）", "configuration")
+    client = AsyncOpenAI(
+        api_key=settings.embedding_api_key or settings.resolved_llm_api_key or "none",
+        base_url=settings.embedding_base_url,
+        timeout=60.0,
+        max_retries=0,
+    )
+    try:
+        response = await client.embeddings.create(
+            model=settings.embedding_model, input=texts
+        )
+    except Exception as exc:
+        await client.close()
+        raise ProviderError(f"Embedding 调用失败: {type(exc).__name__}", "upstream") from exc
+    await client.close()
+    return [list(item.embedding) for item in response.data]
+
+
+def cosine_similarity(left: List[float], right: List[float]) -> float:
+    dot = sum(a * b for a, b in zip(left, right))
+    norm_left = sum(a * a for a in left) ** 0.5
+    norm_right = sum(b * b for b in right) ** 0.5
+    if not norm_left or not norm_right:
+        return 0.0
+    return dot / (norm_left * norm_right)

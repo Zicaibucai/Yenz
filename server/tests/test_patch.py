@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from app.domain.dsl import ApplicationDSL
@@ -7,7 +9,10 @@ from app.services.model_provider import get_model_provider
 from app.services.templates import data_quality_dsl
 from app.services.vibe import normalize_vibe_patch, plan_vibe_change
 
+LIVE_KEY = os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or ""
 
+
+@pytest.mark.skipif(not LIVE_KEY, reason="需要真实 LLM_API_KEY / DEEPSEEK_API_KEY")
 @pytest.mark.asyncio
 async def test_deepseek_vibe_returns_valid_structured_patch() -> None:
     dsl = ApplicationDSL.model_validate(data_quality_dsl())

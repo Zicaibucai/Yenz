@@ -11,7 +11,11 @@ from app.models import ModelProviderRecord, ToolRecord
 from app.schemas import ModelProviderCreate, ToolCreate
 from app.services.about import build_about_info
 from app.services.audit import audit
-from app.services.model_provider import ProviderError, get_workspace_model_provider
+from app.services.model_provider import (
+    PROVIDER_TEMPLATES,
+    ProviderError,
+    get_workspace_model_provider,
+)
 from app.services.security import encrypt_secret
 
 router = APIRouter(tags=["模型与工具"])
@@ -30,18 +34,26 @@ def _provider_response(record: Optional[ModelProviderRecord], workspace_id: str)
     return {
         "id": record.id if record else "environment",
         "workspace_id": workspace_id,
-        "provider": "deepseek",
-        "display_name": record.display_name if record else "DeepSeek",
-        "base_url": record.base_url if record else settings.deepseek_base_url,
-        "model": record.model if record else settings.deepseek_model,
-        "fast_model": record.fast_model if record else settings.deepseek_fast_model,
+        "provider": record.provider if record else settings.resolved_llm_provider,
+        "display_name": record.display_name if record else settings.resolved_llm_provider.title(),
+        "base_url": record.base_url if record else settings.resolved_llm_base_url,
+        "model": record.model if record else settings.resolved_llm_model,
+        "fast_model": record.fast_model if record else settings.resolved_llm_fast_model,
         "api_key_masked": "••••••••"
-        if (record and record.encrypted_api_key) or settings.deepseek_api_key
+        if (record and record.encrypted_api_key) or settings.resolved_llm_api_key
         else "",
-        "mode": "deepseek",
+        "mode": record.provider if record else settings.resolved_llm_provider,
         "last_test_success": record.last_test_success if record else None,
         "last_latency_ms": record.last_latency_ms if record else None,
     }
+
+
+@router.get("/api/model-providers/templates")
+def list_provider_templates(
+    context: RequestContext = Depends(get_context),
+) -> List[Dict[str, Any]]:
+    del context
+    return PROVIDER_TEMPLATES
 
 
 @router.get("/api/models")
@@ -72,7 +84,7 @@ def configure_model(
     if not record:
         record = ModelProviderRecord(
             workspace_id=context.workspace_id,
-            provider="deepseek",
+            provider=payload.provider,
             display_name=payload.display_name,
             base_url=payload.base_url,
             model=payload.model,
@@ -80,6 +92,7 @@ def configure_model(
         )
         db.add(record)
     else:
+        record.provider = payload.provider
         record.display_name = payload.display_name
         record.base_url = payload.base_url
         record.model = payload.model
@@ -93,15 +106,15 @@ def configure_model(
         context.user.id,
         context.workspace_id,
         record.id,
-        {"provider": "deepseek", "model": payload.model, "key_changed": bool(payload.api_key)},
+        {"provider": payload.provider, "model": payload.model, "key_changed": bool(payload.api_key)},
     )
     db.commit()
     db.refresh(record)
     return _provider_response(record, context.workspace_id)
 
 
-@router.post("/api/model-providers/deepseek/test")
-async def test_deepseek(
+@router.post("/api/model-providers/test")
+async def test_model_provider(
     context: RequestContext = Depends(require_min_role("ADMIN")),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
@@ -117,8 +130,8 @@ async def test_deepseek(
     except ProviderError as exc:
         result = {
             "success": False,
-            "provider": "deepseek",
-            "model": record.model if record else get_settings().deepseek_model,
+            "provider": record.provider if record else get_settings().resolved_llm_provider,
+            "model": record.model if record else get_settings().resolved_llm_model,
             "latency_ms": 0,
             "message": str(exc),
         }
@@ -139,11 +152,20 @@ async def test_deepseek(
     db.commit()
     return {
         "success": result["success"],
-        "provider": "deepseek",
+        "provider": result["provider"],
         "model": result["model"],
         "latency_ms": result["latency_ms"],
         "message": result["message"],
     }
+
+
+@router.post("/api/model-providers/deepseek/test")
+async def test_deepseek(
+    context: RequestContext = Depends(require_min_role("ADMIN")),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Backward-compatible alias of /api/model-providers/test."""
+    return await test_model_provider(context, db)
 
 
 @router.get("/api/tools")

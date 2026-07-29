@@ -18,6 +18,29 @@ from app.services.event_broker import event_broker
 from app.services.security import mask_sensitive
 
 
+import asyncio
+import logging
+from contextlib import AbstractAsyncContextManager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.database import SessionLocal
+from app.domain.dsl import ApplicationDSL, NodeType
+from app.models import ApprovalTask, Environment, Run, WorkflowVersion
+from app.services.approval_assignment import resolve_assignment
+from app.services.compiler import compile_workflow
+from app.services.event_broker import event_broker
+from app.services.security import mask_sensitive
+
+logger = logging.getLogger("yenz.runtime")
+
+
 class RuntimeManager:
     def __init__(self) -> None:
         self.checkpointer: Optional[Any] = None
@@ -25,12 +48,46 @@ class RuntimeManager:
         self._tasks: Dict[str, asyncio.Task[None]] = {}
 
     async def start(self) -> None:
-        storage = Path(get_settings().storage_dir)
-        storage.mkdir(parents=True, exist_ok=True)
-        context = AsyncSqliteSaver.from_conn_string(str(storage / "langgraph-checkpoints.sqlite"))
+        settings = get_settings()
+        context: Optional[AbstractAsyncContextManager[Any]] = None
+        if settings.database_url.startswith("postgresql"):
+            # Shared Postgres checkpoints keep approval interrupts resumable
+            # across multiple API instances; SQLite files cannot.
+            try:
+                from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+                conn_string = settings.database_url.replace(
+                    "postgresql+psycopg://", "postgresql://"
+                )
+                context = AsyncPostgresSaver.from_conn_string(conn_string)
+                self.checkpointer = await context.__aenter__()
+                await self.checkpointer.setup()
+                logger.info("LangGraph checkpoints: Postgres (multi-instance safe)")
+            except Exception:
+                logger.exception(
+                    "Postgres checkpoint unavailable; falling back to local SQLite. "
+                    "Runs cannot resume across instances in this state."
+                )
+                if context is not None:
+                    try:
+                        await context.__aexit__(None, None, None)
+                    except Exception:
+                        pass
+                context = None
+                self.checkpointer = None
+        if self.checkpointer is None:
+            storage = Path(settings.storage_dir)
+            storage.mkdir(parents=True, exist_ok=True)
+            context = AsyncSqliteSaver.from_conn_string(
+                str(storage / "langgraph-checkpoints.sqlite")
+            )
+            self.checkpointer = await context.__aenter__()
+            await self.checkpointer.setup()
+            if not settings.database_url.startswith("sqlite"):
+                logger.warning(
+                    "Using local SQLite checkpoints: suitable for single-instance only"
+                )
         self._checkpoint_context = context
-        self.checkpointer = await context.__aenter__()
-        await self.checkpointer.setup()
         await event_broker.start()
 
     async def close(self) -> None:
