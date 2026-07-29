@@ -1,0 +1,11 @@
+node_modules
+dist
+.next
+.wrangler
+.git
+test-results
+playwright-report
+coverage
+*.tsbuildinfo
+.env*
+npm-debug.log*
