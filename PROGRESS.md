@@ -607,3 +607,30 @@
   - 影响分析如实返回 `HIGH`：波及 10 个节点、涉及审批节点并产生 1 个受控回退环。
   - 后端完整回归 `56 passed`（含真实 DeepSeek 集成），Ruff 通过；前端 8 个测试文件、
     11 项测试全部通过。Docker API 在 `8010` 健康运行。
+
+## 阶段 19：工程化修复与 Coze 优点集成（2026-07-29，已完成）
+
+- 已完成功能
+  - 工程化修复：重建因目录改名失效的 `.venv`；`.gitignore` 补充 `*.egg-info/`；积压修改按粒度提交；全仓版本号统一 0.9.0。
+  - 测试健壮性：真实模型集成测试（`test_model_provider.py`、`test_patch.py`）加 `skipif`，CI 无密钥环境全绿（58 通过 + 2 跳过）；演示账号 `demo@yenz.ai` 仅在 dev/test 环境创建（`SEED_DEMO_DATA` + `APP_ENV` 双重门禁）。
+  - 多模型 Provider 层（移植 Coze 可插拔设计）：Provider 抽象为 OpenAI 兼容层，支持 deepseek/openai/qwen/ollama/custom；新增 `LLM_*` 环境变量并保留 `DEEPSEEK_*` 兼容回退；`GET /api/model-providers/templates` 提供模板；`POST /api/model-providers/test` 通用测试接口（旧 deepseek 路径保留别名）；工作区 Provider 记录支持多 provider 类型，密钥 Fernet 加密入库。
+  - 多实例安全：`DATABASE_URL` 为 Postgres 时 LangGraph checkpoint 自动切换 `AsyncPostgresSaver`（审批中断跨实例可恢复），连接失败回退本地 SQLite 并告警；审批超时扫描加 `pg_try_advisory_lock`，多实例只有一个执行扫描。
+  - 语义检索：新增 `EMBEDDING_*` 配置，知识检索支持向量语义模式（余弦相似度）；未配置或调用失败时诚实回退确定性词项评分，API 响应与结果项均标注 `retrieval_mode`（SEMANTIC/TERM），不冒充向量检索；发布快照冻结机制两种模式兼容。
+  - 前端：模型设置页升级为多 Provider 控制台（模板快速选择、显示名称、连接测试展示 provider 名），画布 MiniMap/Controls 确认齐备。
+  - CI：新增 `.github/workflows/ci.yml`——后端 ruff + pytest（无密钥）、前端 eslint + tsc + vitest + build。
+- 运行命令
+  - `cd server && .venv/bin/python -m pytest tests -q`
+  - `cd server && .venv/bin/ruff check app tests`
+  - `cd web && npm run lint && npx tsc --noEmit && npm test && npm run build`
+- 测试结果
+  - 无密钥（CI 形态）：58 passed + 2 skipped（live-key 测试正确跳过）。
+  - 带真实密钥全量：60 项全部通过（含真实 DeepSeek 集成，约 6 分钟）。
+  - ruff：25 个问题自动修复后全通过；前端 lint/tsc/11 项单测/生产构建全部通过。
+- 当前遗留问题
+  - AI 文档建模精度边界不变（节点 F1 0.49 / 边 F1 0.13，见 `docs/modeling-eval.md`），维持"AI 起草、人确认"定位。
+  - 文档建模仍在 API 进程内异步执行；独立 Worker（`WORKER_ENABLED` 配置项已预留）尚未实现。
+  - License 仍为占位展示，无签名验证。
+  - 单实例 SSE 降级（Redis 不可用时的进程内存通道）在多实例下不一致，属已知边界。
+- 下一阶段任务
+  - 独立 Worker 进程承载建模任务与 Subworkflow 嵌套执行。
+  - 前端组件测试覆盖面扩充（当前 11 项）。

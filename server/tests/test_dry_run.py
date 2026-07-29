@@ -260,7 +260,7 @@ def test_dry_run_never_calls_model_http_notification_or_subworkflow(
         calls["http"] += 1
         raise AssertionError("干跑不应调用 HTTP")
 
-    monkeypatch.setattr("app.services.model_provider.DeepSeekProvider.chat", forbidden_model)
+    monkeypatch.setattr("app.services.model_provider.OpenAICompatibleProvider.chat", forbidden_model)
     monkeypatch.setattr("httpx.AsyncClient.request", forbidden_http)
     response = client.post(
         f"/api/apps/{created['id']}/dry-runs",

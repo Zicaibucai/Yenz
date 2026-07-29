@@ -13,7 +13,7 @@
 发布能力保持不变；流程 Git 已支持原生分支、版本 DAG、确定性三路合并、语义冲突、
 结构化 diff 和 DSL CI，变更门禁已接入确定性影响分析与可追溯审批治理。“新建应用”
 的第四入口可从公开采购/报销制度文档生成带证据链的待确认草稿。没有模型密钥时 API
-拒绝启动，所有 AI 能力统一调用真实 DeepSeek API。发布治理内置 dev、staging、prod
+拒绝启动，所有 AI 能力统一调用真实模型 API（DeepSeek、OpenAI、Qwen、Ollama 等 OpenAI 兼容端点）。发布治理内置 dev、staging、prod
 三个环境：开发环境可直接发布，预发布和生产环境必须经 ADMIN 审批，各自独立绑定
 不可变版本、模型和环境变量。
 
@@ -21,7 +21,7 @@
 
 前置条件：Docker Desktop / Docker Compose。
 
-首次启动前必须复制 `.env.example` 为 `.env` 并填写 `DEEPSEEK_API_KEY`。启动会自动
+首次启动前必须复制 `.env.example` 为 `.env` 并填写 `LLM_API_KEY`（或旧版 `DEEPSEEK_API_KEY`）。启动会自动
 执行 Alembic 迁移并写入演示数据：
 
 ```bash
@@ -52,28 +52,58 @@ docker compose down
 如需清空容器数据，可显式执行 `docker compose down -v`。该命令会删除数据库、
 Redis 和上传文件卷，请只在确认不需要这些数据时使用。
 
-## DeepSeek 配置
+## 模型 Provider 配置
 
-复制环境变量样例并填写密钥，密钥只由 FastAPI 读取：
+平台通过统一的 OpenAI 兼容 Provider 层接入模型，支持 DeepSeek、OpenAI、
+通义千问（DashScope 兼容模式）、Ollama 及任何自建兼容网关。复制环境变量样例
+并填写密钥，密钥只由 FastAPI 读取：
 
 ```bash
 cp .env.example .env
 ```
 
 ```dotenv
-DEEPSEEK_API_KEY=
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-DEEPSEEK_MODEL=deepseek-v4-pro
-DEEPSEEK_FAST_MODEL=deepseek-v4-flash
-DEEPSEEK_TIMEOUT_SECONDS=120
+# 新版统一变量（推荐）
+LLM_PROVIDER=deepseek            # deepseek | openai | qwen | ollama | custom
+LLM_API_KEY=
+LLM_BASE_URL=https://api.deepseek.com
+LLM_MODEL=deepseek-v4-pro
+LLM_FAST_MODEL=deepseek-v4-flash
+LLM_TIMEOUT_SECONDS=120
 MODELING_PASS_TIMEOUT_SECONDS=300
+
+# 旧版 DEEPSEEK_* 变量继续有效（LLM_API_KEY 为空时回退）
+DEEPSEEK_API_KEY=
 ```
 
-未提供 `DEEPSEEK_API_KEY` 时 API 会拒绝启动，不存在本地模型降级。前端不包含任何
-`NEXT_PUBLIC_*_API_KEY`；模型设置页只显示掩码，并通过
-`POST /api/model-providers/deepseek/test` 在后端测试连接。
+未提供 `LLM_API_KEY`（或旧版 `DEEPSEEK_API_KEY`）时 API 会拒绝启动，不存在本地
+模型降级。前端不包含任何 `NEXT_PUBLIC_*_API_KEY`；模型设置页只显示掩码，并通过
+`POST /api/model-providers/test` 在后端测试连接。工作区与每个环境
+（dev/staging/prod）都可以绑定独立 Provider 记录，密钥经 Fernet 加密入库。
 文档建模每一趟默认最多运行 300 秒；超时只会把当前趟标记为可重试，已上传文档和
 此前人工确认结果仍会保留。
+
+### 语义检索（可选）
+
+配置 OpenAI 兼容 Embedding 端点后，知识检索自动切换为向量语义模式：
+
+```dotenv
+EMBEDDING_BASE_URL=https://api.deepseek.com
+EMBEDDING_API_KEY=
+EMBEDDING_MODEL=deepseek-embedding
+```
+
+未配置或调用失败时，检索诚实回退到确定性词项评分，API 响应中的
+`retrieval_mode` 字段（`SEMANTIC` / `TERM`）始终标明实际使用的模式，
+不会把词项评分冒充为向量检索。
+
+### 多实例部署
+
+`DATABASE_URL` 指向 PostgreSQL 时，LangGraph checkpoint 自动使用共享的
+Postgres 存储（审批中断可跨实例恢复），审批超时扫描通过 pg 咨询锁保证只有
+一个实例执行；checkpoint 连接失败会回退本地 SQLite 并输出警告日志（此时
+运行不可跨实例恢复）。SSE 事件经 Redis 广播，Redis 不可用时降级为进程内
+（仅单实例有效）。
 
 ## 离线环境部署
 
@@ -197,7 +227,7 @@ npm run dev
 ```
 
 本地默认使用 `server/storage/yenz.db` 和内存事件通道；Docker Compose 使用
-PostgreSQL 与 Redis。本地 API 同样要求 `.env` 中存在有效 DeepSeek 密钥。
+PostgreSQL 与 Redis。本地 API 同样要求 `.env` 中存在有效模型密钥。
 
 ## 测试与质量
 

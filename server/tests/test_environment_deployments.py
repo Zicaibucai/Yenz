@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.models import AuditLog, Deployment, Environment, Run
-from app.services.model_provider import DeepSeekProvider, get_environment_model_provider
+from app.services.model_provider import ModelProvider, get_environment_model_provider
 
 
 def _create_app(client: TestClient, headers: dict[str, str]) -> dict:
@@ -110,7 +110,7 @@ def test_default_environments_dev_direct_and_environment_public_path(
         environment = db.get(Environment, run.environment_id)
         provider = get_environment_model_provider(db, run.workspace_id, run.environment_id)
         assert environment is not None
-        assert isinstance(provider, DeepSeekProvider)
+        assert isinstance(provider, ModelProvider)
 
 
 def test_staging_prod_approval_promotion_and_environment_rollback(

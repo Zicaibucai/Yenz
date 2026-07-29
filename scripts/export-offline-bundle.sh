@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OFFLINE_SOURCE="${REPO_ROOT}/offline"
-APP_VERSION="${APP_VERSION:-0.8.0}"
+APP_VERSION="${APP_VERSION:-0.9.0}"
 BUILD_TIME="${BUILD_TIME:-$(date -u +"%Y-%m-%dT%H:%M:%SZ")}"
 STAMP="$(date -u +"%Y%m%dT%H%M%SZ")"
 DEFAULT_OUTPUT="${REPO_ROOT}/dist/yenz-studio-offline-${APP_VERSION}-${STAMP}"

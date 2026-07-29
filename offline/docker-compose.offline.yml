@@ -29,11 +29,11 @@ services:
       retries: 30
 
   api:
-    image: yenz-studio/api:${APP_VERSION:-0.8.0}
+    image: yenz-studio/api:${APP_VERSION:-0.9.0}
     restart: unless-stopped
     environment:
       APP_ENV: production
-      APP_VERSION: ${APP_VERSION:-0.8.0}
+      APP_VERSION: ${APP_VERSION:-0.9.0}
       BUILD_TIME: ${BUILD_TIME:-offline-build}
       LICENSEE: ${LICENSEE:-Yenz Studio Community}
       LICENSE_EXPIRES_AT: ${LICENSE_EXPIRES_AT:-}
@@ -66,7 +66,7 @@ services:
       - "${API_PORT:-8000}:8000"
 
   web:
-    image: yenz-studio/web:${APP_VERSION:-0.8.0}
+    image: yenz-studio/web:${APP_VERSION:-0.9.0}
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${API_PUBLIC_URL:-http://localhost:8000}
